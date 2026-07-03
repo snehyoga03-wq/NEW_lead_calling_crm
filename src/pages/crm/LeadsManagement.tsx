@@ -8,7 +8,8 @@ import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
 import {
   ClipboardList, Search, RefreshCw, Plus, Download, Upload,
-  Trash2, Edit, Save, X, Calendar, User, Phone, CheckCircle, History
+  Trash2, Edit, Save, X, Calendar, User, Phone, CheckCircle, History,
+  Users, FileSpreadsheet
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -98,6 +99,13 @@ export function LeadsManagement() {
   const [addedDateFilter, setAddedDateFilter] = useState(new Date().toISOString().split("T")[0]);
   const [assignedUsersList, setAssignedUsersList] = useState<string[]>(DEFAULT_USERS);
   const [assigneeFilter, setAssigneeFilter] = useState("all");
+
+  // Checkbox Selection & Bulk Operations States
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const [isOpenBulkAssignDialog, setIsOpenBulkAssignDialog] = useState(false);
+  const [bulkAssignMode, setBulkAssignMode] = useState<"single" | "split">("single");
+  const [selectedSingleUser, setSelectedSingleUser] = useState<string>("");
+  const [selectedSplitUsers, setSelectedSplitUsers] = useState<string[]>([]);
 
   // Dialog States
   const [isOpenAddEditDialog, setIsOpenAddEditDialog] = useState(false);
@@ -468,6 +476,183 @@ export function LeadsManagement() {
     }
   };
 
+  const handleOpenBulkAssign = () => {
+    setSelectedSingleUser(assignedUsersList[0] || "");
+    setSelectedSplitUsers([...assignedUsersList]);
+    setIsOpenBulkAssignDialog(true);
+  };
+
+  const handleSelectAllFiltered = (checked: boolean) => {
+    if (checked) {
+      setSelectedLeadIds(filteredLeads.map(l => l.id));
+    } else {
+      setSelectedLeadIds([]);
+    }
+  };
+
+  const handleSelectOne = (leadId: string, checked: boolean) => {
+    if (checked) {
+      setSelectedLeadIds(prev => [...prev, leadId]);
+    } else {
+      setSelectedLeadIds(prev => prev.filter(id => id !== leadId));
+    }
+  };
+
+  const handleBulkAssign = async () => {
+    if (selectedLeadIds.length === 0) return;
+    if (bulkAssignMode === "single" && !selectedSingleUser) {
+      toast({ title: "Validation Error", description: "Please select a user to assign leads to.", variant: "destructive" });
+      return;
+    }
+    if (bulkAssignMode === "split" && selectedSplitUsers.length === 0) {
+      toast({ title: "Validation Error", description: "Please select at least one team member for round-robin distribution.", variant: "destructive" });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const updates: { id: string; assigned_to: string }[] = [];
+      const historyLogs: any[] = [];
+
+      selectedLeadIds.forEach((leadId, idx) => {
+        let targetUser = "";
+        if (bulkAssignMode === "single") {
+          targetUser = selectedSingleUser;
+        } else {
+          targetUser = selectedSplitUsers[idx % selectedSplitUsers.length];
+        }
+        updates.push({ id: leadId, assigned_to: targetUser });
+        historyLogs.push({
+          lead_id: leadId,
+          client_id: clientId,
+          action_type: "Bulk Assigned",
+          description: `Lead bulk assigned to ${targetUser} via ${bulkAssignMode === "single" ? "Single User Mode" : "Round-Robin Split Mode"}`,
+          created_by: "CRM User"
+        });
+      });
+
+      await Promise.all(
+        updates.map(u =>
+          supabase
+            .from("leads")
+            .update({ assigned_to: u.assigned_to })
+            .eq("id", u.id)
+        )
+      );
+
+      if (historyLogs.length > 0) {
+        await supabase.from("lead_history").insert(historyLogs);
+      }
+
+      setLeads(prev =>
+        prev.map(lead => {
+          const match = updates.find(u => u.id === lead.id);
+          return match ? { ...lead, assigned_to: match.assigned_to } : lead;
+        })
+      );
+
+      toast({
+        title: "Bulk Assignment Success",
+        description: `Successfully assigned ${selectedLeadIds.length} lead(s).`
+      });
+      setSelectedLeadIds([]);
+      setIsOpenBulkAssignDialog(false);
+    } catch (err: any) {
+      console.error("Error bulk assigning leads:", err);
+      toast({ title: "Assignment Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedLeadIds.length === 0) return;
+    if (!confirm(`Are you sure you want to permanently delete ${selectedLeadIds.length} selected lead(s)? This action cannot be undone.`)) return;
+
+    setLoading(true);
+    try {
+      const { error } = await supabase
+        .from("leads")
+        .delete()
+        .in("id", selectedLeadIds);
+
+      if (error) throw error;
+
+      setLeads(prev => prev.filter(lead => !selectedLeadIds.includes(lead.id)));
+      setSelectedLeadIds([]);
+      toast({ title: "Bulk Delete Success", description: `Deleted ${selectedLeadIds.length} lead(s).` });
+    } catch (err: any) {
+      console.error("Error bulk deleting leads:", err);
+      toast({ title: "Delete Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDownloadSampleSheet = () => {
+    const sampleData = [
+      {
+        "SR NO": "1",
+        "Client Name": "Aarav Sharma",
+        "Contact": "9876543210",
+        "Lead Type": "SY 365",
+        "Lead Existing Plan": "SY 365 - 2400",
+        "Lead Status": "Deal Done",
+        "Follow-Up Date": new Date(Date.now() + 86400000 * 3).toISOString().split("T")[0],
+        "Remark": "Interested in annual membership renewal",
+        "Admission Date": new Date().toISOString().split("T")[0],
+        "Calling Date": new Date().toISOString().split("T")[0]
+      },
+      {
+        "SR NO": "2",
+        "Client Name": "Priya Patel",
+        "Contact": "",
+        "Lead Type": "FACEYOGA",
+        "Lead Existing Plan": "FY - 1500",
+        "Lead Status": "Follow Up",
+        "Follow-Up Date": new Date(Date.now() + 86400000 * 5).toISOString().split("T")[0],
+        "Remark": "Call back after weekend, asked for details",
+        "Admission Date": new Date().toISOString().split("T")[0],
+        "Calling Date": new Date().toISOString().split("T")[0]
+      },
+      {
+        "SR NO": "3",
+        "Client Name": "Rohan Mehta",
+        "Contact": "+91 9123456789",
+        "Lead Type": "AMP - 30 Days",
+        "Lead Existing Plan": "MWS - 6000",
+        "Lead Status": "Dead",
+        "Follow-Up Date": "",
+        "Remark": "Not interested currently due to schedule",
+        "Admission Date": new Date().toISOString().split("T")[0],
+        "Calling Date": new Date().toISOString().split("T")[0]
+      }
+    ];
+
+    const worksheet = XLSX.utils.json_to_sheet(sampleData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Sample Template");
+
+    worksheet["!cols"] = [
+      { wch: 8 },
+      { wch: 20 },
+      { wch: 16 },
+      { wch: 18 },
+      { wch: 20 },
+      { wch: 15 },
+      { wch: 15 },
+      { wch: 35 },
+      { wch: 15 },
+      { wch: 15 }
+    ];
+
+    XLSX.writeFile(workbook, "Leads_Import_Sample_Template.xlsx");
+    toast({ 
+      title: "Sample Template Downloaded", 
+      description: "Use this template format to organize and import your leads." 
+    });
+  };
+
   // Export to Excel / CSV
   const handleExport = () => {
     if (leads.length === 0) {
@@ -566,7 +751,24 @@ export function LeadsManagement() {
         const workbook = XLSX.read(data, { type: "binary" });
         const sheetName = workbook.SheetNames[0];
         const sheet = workbook.Sheets[sheetName];
-        const rows = XLSX.utils.sheet_to_json(sheet) as any[];
+        // Dynamic Header Row Detection
+        const allRows = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as any[][];
+        let headerRowIdx = 0;
+        if (allRows && allRows.length > 0) {
+          for (let i = 0; i < Math.min(allRows.length, 30); i++) {
+            const row = allRows[i];
+            if (Array.isArray(row)) {
+              const rowStr = row.map(cell => String(cell || "").toLowerCase().trim()).join(" ");
+              if ((rowStr.includes("client name") || rowStr.includes("clientname") || rowStr.includes("name")) &&
+                  (rowStr.includes("contact") || rowStr.includes("phone") || rowStr.includes("mobile") || rowStr.includes("lead type") || rowStr.includes("status") || rowStr.includes("sr no"))) {
+                headerRowIdx = i;
+                break;
+              }
+            }
+          }
+        }
+
+        const rows = XLSX.utils.sheet_to_json(sheet, { range: headerRowIdx }) as any[];
 
         if (rows.length === 0) {
           toast({
@@ -587,12 +789,12 @@ export function LeadsManagement() {
             normalizedRow[k.trim().toLowerCase()] = row[k];
           });
 
-          // Extract Client Name (required)
-          const clientName = normalizedRow["client name"] || normalizedRow["clientname"] || normalizedRow["name"];
-          // Extract Contact (required)
-          const contact = normalizedRow["contact"] || normalizedRow["phone"] || normalizedRow["mobile"] || normalizedRow["contact number"];
+          // Optional Contact Numbers: Only Client Name is mandatory
+          const clientName = normalizedRow["client name"] || normalizedRow["clientname"] || normalizedRow["name"] || normalizedRow["student name"];
+          if (!clientName) continue; // Skip if client name is missing
 
-          if (!clientName || !contact) continue; // Skip invalid row
+          const contactRaw = normalizedRow["contact"] || normalizedRow["phone"] || normalizedRow["mobile"] || normalizedRow["contact number"] || normalizedRow["phone number"] || "";
+          const contact = String(contactRaw || "").trim();
 
           // Map other columns
           const admissionDateRaw = normalizedRow["admission date"] || normalizedRow["admissiondate"] || normalizedRow["date"];
@@ -612,12 +814,35 @@ export function LeadsManagement() {
             else if (statusStr.includes("follow")) finalStatus = "Follow Up";
           }
 
-          // Clean Lead Type
+          // Smart Lead Type Recognition & Automatic Alias Mapping
           let finalType = null;
           if (leadType) {
-            const match = LEAD_TYPES.find(t => t.toLowerCase() === String(leadType).trim().toLowerCase());
-            if (match) finalType = match;
-            else finalType = String(leadType).trim().toUpperCase(); // Fallback raw text capitalized
+            const rawType = String(leadType).trim();
+            const lowerType = rawType.toLowerCase();
+            
+            if (lowerType.includes("sy") || lowerType.includes("365") || lowerType.includes("sneh")) {
+              finalType = "SNEHYOGA 365";
+            } else if (lowerType.includes("fy") || lowerType.includes("face")) {
+              finalType = "FACEYOGA";
+            } else if (lowerType.includes("msp") || lowerType.includes("9 day")) {
+              finalType = "MSP - 9 Days";
+            } else if (lowerType.includes("amp") || lowerType.includes("30 day")) {
+              finalType = "AMP - 30 Days";
+            } else if (lowerType.includes("ymc")) {
+              finalType = "YMC";
+            } else if (lowerType.includes("nidra")) {
+              finalType = "NIDRA MASTERY";
+            } else if (lowerType.includes("calm")) {
+              finalType = "CALM YOUR MIND";
+            } else if (lowerType.includes("1:1") || lowerType.includes("consult")) {
+              finalType = "1:1 CONSULTATION";
+            } else if (lowerType.includes("off")) {
+              finalType = "OFFLINE";
+            } else {
+              const match = LEAD_TYPES.find(t => t.toLowerCase() === lowerType);
+              if (match) finalType = match;
+              else finalType = rawType.toUpperCase();
+            }
           }
 
           // Clean Plan
@@ -636,7 +861,7 @@ export function LeadsManagement() {
             calling_date: parseDate(callingDateRaw),
             sr_no: srNo ? String(srNo).trim() : null,
             client_name: String(clientName).trim(),
-            contact: String(contact).trim(),
+            contact: contact,
             lead_type: finalType,
             lead_existing_plan: finalPlan,
             lead_status: finalStatus,
@@ -743,6 +968,9 @@ export function LeadsManagement() {
           <Button variant="outline" size="sm" className="border-gray-200" onClick={handleExport}>
             <Download className="w-4 h-4 mr-1" /> Export Data
           </Button>
+          <Button variant="outline" size="sm" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50 bg-emerald-50/50 font-medium" onClick={handleDownloadSampleSheet}>
+            <FileSpreadsheet className="w-4 h-4 mr-1 text-emerald-600" /> Sample Sheet
+          </Button>
           <input
             type="file"
             ref={fileInputRef}
@@ -832,6 +1060,49 @@ export function LeadsManagement() {
         </CardContent>
       </Card>
 
+      {/* Floating Action Banner for Bulk Operations */}
+      {selectedLeadIds.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-[#e8f3ed] border border-[#2e5a44]/30 rounded-xl p-3.5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm transition-all"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="bg-[#2e5a44] text-white text-xs font-bold px-3 py-1 rounded-full shadow-sm">
+              {selectedLeadIds.length} Selected
+            </span>
+            <span className="text-sm font-semibold text-[#2e5a44]">
+              {selectedLeadIds.length === 1 ? "1 lead selected for bulk actions" : `${selectedLeadIds.length} leads selected across filtered list`}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap justify-end">
+            <Button
+              size="sm"
+              className="bg-[#2e5a44] hover:bg-[#203f2f] text-white shadow-sm"
+              onClick={handleOpenBulkAssign}
+            >
+              <Users className="w-4 h-4 mr-1.5" /> Assign Lead(s)
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="bg-red-600 hover:bg-red-700 text-white shadow-sm"
+              onClick={handleBulkDelete}
+            >
+              <Trash2 className="w-4 h-4 mr-1.5" /> Delete Selected
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-gray-600 hover:text-gray-900 hover:bg-gray-200/50"
+              onClick={() => setSelectedLeadIds([])}
+            >
+              <X className="w-4 h-4 mr-1" /> Deselect All
+            </Button>
+          </div>
+        </motion.div>
+      )}
+
       {/* Leads Table Card */}
       <Card className="border-none shadow-md overflow-hidden bg-white w-full max-w-full min-w-0">
         
@@ -853,8 +1124,17 @@ export function LeadsManagement() {
           <table ref={tableRef} className="w-full min-w-[2200px] relative border-collapse caption-bottom text-sm" style={{ tableLayout: 'auto' }}>
             <TableHeader className="bg-[#2e5a44] shadow-md sticky top-0 z-20">
               <TableRow className="hover:bg-[#2e5a44] border-none">
-                <TableHead className="text-white font-semibold w-16 sticky top-0 left-0 z-30 bg-[#2e5a44]">SR NO</TableHead>
-                <TableHead className="text-white font-semibold w-[160px] sticky top-0 left-[64px] z-30 bg-[#2e5a44] border-r border-[#3a6e54]">CLIENT NAME</TableHead>
+                <TableHead className="w-11 sticky top-0 left-0 z-30 bg-[#2e5a44] px-3 py-2.5 text-center border-r border-[#3a6e54]">
+                  <input 
+                    type="checkbox" 
+                    className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-500" 
+                    checked={filteredLeads.length > 0 && selectedLeadIds.length === filteredLeads.length}
+                    onChange={(e) => handleSelectAllFiltered(e.target.checked)} 
+                    title="Select all filtered leads"
+                  />
+                </TableHead>
+                <TableHead className="text-white font-semibold w-14 sticky top-0 left-[44px] z-30 bg-[#2e5a44] text-center">SR NO</TableHead>
+                <TableHead className="text-white font-semibold w-[160px] sticky top-0 left-[100px] z-30 bg-[#2e5a44] border-r border-[#3a6e54]">CLIENT NAME</TableHead>
                 <TableHead className="text-white font-semibold min-w-[140px] sticky top-0 z-20 bg-[#2e5a44]">CONTACT</TableHead>
                 <TableHead className="text-white font-semibold min-w-[160px] sticky top-0 z-20 bg-[#2e5a44]">LEAD TYPE</TableHead>
                 <TableHead className="text-white font-semibold min-w-[180px] sticky top-0 z-20 bg-[#2e5a44]">LEAD EXISTING PLAN</TableHead>
@@ -871,16 +1151,28 @@ export function LeadsManagement() {
             <TableBody>
               {sortedFilteredLeads.map((lead, index) => {
                 const curStatus = LEAD_STATUSES.find(s => s.id === lead.lead_status) || LEAD_STATUSES[0];
+                const isSelected = selectedLeadIds.includes(lead.id);
+                const stickyBg = isSelected ? "bg-[#f0fdf4]" : "bg-white";
 
                 return (
-                  <TableRow key={lead.id} className="hover:bg-gray-50 border-b border-gray-100">
+                  <TableRow key={lead.id} className={`border-b border-gray-100 transition-colors ${isSelected ? "bg-[#f0fdf4] hover:bg-[#dcfce7]" : "hover:bg-gray-50"}`}>
+                    {/* CHECKBOX */}
+                    <TableCell className={`p-2 text-center sticky left-0 z-10 ${stickyBg} border-r border-gray-200/60`}>
+                      <input 
+                        type="checkbox" 
+                        className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-500"
+                        checked={isSelected}
+                        onChange={(e) => handleSelectOne(lead.id, e.target.checked)}
+                      />
+                    </TableCell>
+
                     {/* SR NO */}
-                    <TableCell className="p-2 text-center text-sm font-medium text-gray-500 sticky left-0 z-10 bg-white">
+                    <TableCell className={`p-2 text-center text-sm font-medium text-gray-500 sticky left-[44px] z-10 ${stickyBg}`}>
                       {index + 1}
                     </TableCell>
 
                     {/* CLIENT NAME */}
-                    <TableCell className="p-1 sticky left-[64px] z-10 bg-white border-r border-gray-200">
+                    <TableCell className={`p-1 sticky left-[100px] z-10 ${stickyBg} border-r border-gray-200`}>
                       <EditableCell value={lead.client_name} onUpdate={(val) => handleUpdateField(lead.id, 'client_name', val)} className="font-semibold text-gray-800" />
                     </TableCell>
 
@@ -1021,7 +1313,7 @@ export function LeadsManagement() {
 
               {filteredLeads.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={13} className="text-center py-12 text-gray-400">
+                  <TableCell colSpan={14} className="text-center py-12 text-gray-400">
                     {loading ? (
                       <div className="flex justify-center items-center gap-2">
                         <RefreshCw className="animate-spin w-4 h-4" /> Fetching leads...
@@ -1209,6 +1501,103 @@ export function LeadsManagement() {
               <p className="text-center text-gray-500 py-8">No history available for this lead.</p>
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Bulk Assignment Dialog */}
+      <Dialog open={isOpenBulkAssignDialog} onOpenChange={setIsOpenBulkAssignDialog}>
+        <DialogContent className="max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-[#2e5a44] font-bold flex items-center gap-2">
+              <Users className="w-5 h-5" /> Assign {selectedLeadIds.length} Selected Lead(s)
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 p-1 bg-gray-100 rounded-lg gap-1">
+              <button
+                type="button"
+                className={`py-2 px-3 text-xs font-semibold rounded-md transition-all ${bulkAssignMode === "single" ? "bg-white text-[#2e5a44] shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
+                onClick={() => setBulkAssignMode("single")}
+              >
+                Single User Mode
+              </button>
+              <button
+                type="button"
+                className={`py-2 px-3 text-xs font-semibold rounded-md transition-all ${bulkAssignMode === "split" ? "bg-white text-[#2e5a44] shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
+                onClick={() => setBulkAssignMode("split")}
+              >
+                Split / Round-Robin Mode
+              </button>
+            </div>
+
+            {bulkAssignMode === "single" ? (
+              <div className="space-y-3 pt-2">
+                <Label className="text-sm font-medium text-gray-700">Select Team Member</Label>
+                <Select value={selectedSingleUser} onValueChange={setSelectedSingleUser}>
+                  <SelectTrigger className="w-full bg-white h-10">
+                    <SelectValue placeholder="Select user" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {assignedUsersList.map(user => (
+                      <SelectItem key={user} value={user}>{user}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-gray-500">
+                  All <span className="font-semibold text-gray-800">{selectedLeadIds.length}</span> selected lead(s) will be assigned to <span className="font-semibold text-[#2e5a44]">{selectedSingleUser || "the selected user"}</span>.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between">
+                  <Label className="text-sm font-medium text-gray-700">Select Team Members to Split Among</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedSplitUsers.length === assignedUsersList.length) setSelectedSplitUsers([]);
+                      else setSelectedSplitUsers([...assignedUsersList]);
+                    }}
+                    className="text-xs text-[#2e5a44] font-semibold hover:underline"
+                  >
+                    {selectedSplitUsers.length === assignedUsersList.length ? "Deselect All" : "Select All"}
+                  </button>
+                </div>
+                <div className="border border-gray-200 rounded-lg p-3 max-h-48 overflow-y-auto space-y-2.5 bg-gray-50/50">
+                  {assignedUsersList.map(user => {
+                    const isChecked = selectedSplitUsers.includes(user);
+                    return (
+                      <label key={user} className="flex items-center gap-2.5 cursor-pointer text-sm text-gray-800 select-none hover:text-[#2e5a44]">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4 rounded border-gray-300 text-[#2e5a44] focus:ring-[#2e5a44] accent-[#2e5a44]"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) setSelectedSplitUsers(prev => [...prev, user]);
+                            else setSelectedSplitUsers(prev => prev.filter(u => u !== user));
+                          }}
+                        />
+                        <span className="font-medium">{user}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-gray-500 leading-relaxed">
+                  The <span className="font-semibold text-gray-800">{selectedLeadIds.length}</span> selected lead(s) will be automatically distributed and split evenly among the <span className="font-semibold text-[#2e5a44]">{selectedSplitUsers.length}</span> checked team member(s) in round-robin order.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2 pt-2">
+            <Button variant="outline" onClick={() => setIsOpenBulkAssignDialog(false)} disabled={loading}>
+              Cancel
+            </Button>
+            <Button className="bg-[#2e5a44] hover:bg-[#203f2f] text-white" onClick={handleBulkAssign} disabled={loading}>
+              {loading ? <RefreshCw className="w-4 h-4 mr-2 animate-spin" /> : <Users className="w-4 h-4 mr-2" />}
+              Confirm Assignment
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

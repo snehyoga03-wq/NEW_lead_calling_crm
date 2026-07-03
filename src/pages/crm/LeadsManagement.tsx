@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import * as XLSX from "xlsx";
+import { AiLeadCallingAssistant } from "./AiLeadCallingAssistant";
 
 const DEFAULT_USERS = ["Mayuri K", "Ragini K", "Shreya K"];
 
@@ -106,6 +107,9 @@ export function LeadsManagement() {
   const [bulkAssignMode, setBulkAssignMode] = useState<"single" | "split">("single");
   const [selectedSingleUser, setSelectedSingleUser] = useState<string>("");
   const [selectedSplitUsers, setSelectedSplitUsers] = useState<string[]>([]);
+
+  // AI Assistant Reminder Popup State
+  const [showAiPopup, setShowAiPopup] = useState(false);
 
   // Dialog States
   const [isOpenAddEditDialog, setIsOpenAddEditDialog] = useState(false);
@@ -943,6 +947,13 @@ export function LeadsManagement() {
   });
 
   const todayStr = new Date().toISOString().split("T")[0];
+  const pendingAiCount = leads.filter(l => 
+    l.follow_up_date && 
+    l.follow_up_date <= todayStr && 
+    l.lead_status !== "Deal Done" && 
+    l.lead_status !== "Dead"
+  ).length;
+
   const sortedFilteredLeads = [...filteredLeads].sort((a, b) => {
     const aIsToday = a.follow_up_date === todayStr;
     const bIsToday = b.follow_up_date === todayStr;
@@ -962,6 +973,19 @@ export function LeadsManagement() {
           <p className="text-sm text-gray-500 mt-1">Manage leads, update plans, change statuses, and import/export data sheets.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <Button
+            size="sm"
+            onClick={() => setShowAiPopup(true)}
+            className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:from-indigo-700 hover:to-pink-700 text-white shadow-md font-extrabold flex items-center gap-1.5 transition-all transform hover:scale-105"
+            title="AI Calling Assistant Reminders"
+          >
+            <span className="text-base animate-bounce">🤖</span> AI Reminders
+            {pendingAiCount > 0 && (
+              <span className="bg-white text-pink-600 text-[11px] font-black px-1.5 py-0.2 rounded-full shadow-inner animate-pulse">
+                {pendingAiCount}
+              </span>
+            )}
+          </Button>
           <Button variant="outline" size="sm" onClick={fetchLeads} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-1 ${loading ? "animate-spin" : ""}`} /> Refresh
           </Button>
@@ -1600,6 +1624,17 @@ export function LeadsManagement() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* AI Lead Calling Assistant Widget */}
+      <AiLeadCallingAssistant
+        leads={leads}
+        onUpdateStatus={handleUpdateStatus}
+        onUpdateField={handleUpdateField}
+        onEditLead={handleOpenEditDialog}
+        isOpen={showAiPopup}
+        onToggle={() => setShowAiPopup(prev => !prev)}
+        onClose={() => setShowAiPopup(false)}
+      />
     </div>
   );
 }

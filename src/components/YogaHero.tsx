@@ -199,13 +199,13 @@ export const YogaHero = () => {
       <div className="absolute bottom-0 left-0 w-72 h-72 bg-rose-200/20 rounded-full blur-3xl -z-0 pointer-events-none"></div>
 
       <div className="max-w-md mx-auto w-full relative z-10">
-        
+
         {/* Logo and Welcome Message */}
         <div className="mb-10 text-center space-y-4">
           <div className="w-44 h-44 mx-auto bg-white rounded-full shadow-xl shadow-orange-500/10 p-1 flex items-center justify-center border border-orange-100/50 transform hover:scale-105 transition-transform duration-300">
-            <img 
-              src="/ICON-SNEHYOGA-1024x1024-removebg-preview.png" 
-              alt="Snehyoga Logo" 
+            <img
+              src="/ICON-SNEHYOGA-1024x1024-removebg-preview.png"
+              alt="Snehyoga Logo"
               className="w-full h-full object-contain hover:rotate-3 transition-transform duration-500"
             />
           </div>

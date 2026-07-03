@@ -11,6 +11,19 @@ CREATE TABLE IF NOT EXISTS public.clients (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- 1.1 Create the crm_users table to manage team members / callers / agents under a client
+CREATE TABLE IF NOT EXISTS public.crm_users (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    client_id UUID NOT NULL REFERENCES public.clients(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    username TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('admin', 'manager', 'agent', 'caller')),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
 -- Note: Because this is a new database, we need to recreate the existing tables with a client_id column.
 -- Alternatively, if tables exist, we would ADD COLUMN client_id UUID REFERENCES clients(id) ON DELETE CASCADE;
 

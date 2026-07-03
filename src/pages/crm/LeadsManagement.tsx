@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Label } from "@/components/ui/label";
 import * as XLSX from "xlsx";
 
-const ASSIGNED_USERS = ["Mayuri K", "Ragini K", "Shreya K"];
+const DEFAULT_USERS = ["Mayuri K", "Ragini K", "Shreya K"];
 
 // Dropdown Constants
 const LEAD_TYPES = [
@@ -96,6 +96,8 @@ export function LeadsManagement() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [addedDateFilter, setAddedDateFilter] = useState(new Date().toISOString().split("T")[0]);
+  const [assignedUsersList, setAssignedUsersList] = useState<string[]>(DEFAULT_USERS);
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
 
   // Dialog States
   const [isOpenAddEditDialog, setIsOpenAddEditDialog] = useState(false);
@@ -160,7 +162,27 @@ export function LeadsManagement() {
 
   useEffect(() => {
     fetchLeads();
+    fetchTeamUsers();
   }, []);
+
+  const fetchTeamUsers = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("crm_users" as any)
+        .select("name")
+        .eq("client_id", clientId)
+        .eq("is_active", true);
+
+      if (!error && data && (data as any).length > 0) {
+        const names = (data as any).map((u: any) => u.name);
+        setAssignedUsersList(names);
+      } else {
+        setAssignedUsersList(DEFAULT_USERS);
+      }
+    } catch (e) {
+      console.error("Failed to fetch team users for assignment:", e);
+    }
+  };
 
   const fetchLeads = async () => {
     setLoading(true);
@@ -186,9 +208,9 @@ export function LeadsManagement() {
   };
 
   const getLastAssignedIndex = (leadsArray: Lead[]) => {
-    const lastAssignedLead = leadsArray.find(l => l.assigned_to && ASSIGNED_USERS.includes(l.assigned_to));
+    const lastAssignedLead = leadsArray.find(l => l.assigned_to && assignedUsersList.includes(l.assigned_to));
     if (lastAssignedLead && lastAssignedLead.assigned_to) {
-      return ASSIGNED_USERS.indexOf(lastAssignedLead.assigned_to);
+      return assignedUsersList.indexOf(lastAssignedLead.assigned_to);
     }
     return -1;
   };
@@ -283,8 +305,8 @@ export function LeadsManagement() {
         toast({ title: "Success", description: "Lead updated successfully" });
       } else {
         // Create
-        let nextUserIndex = (getLastAssignedIndex(leads) + 1) % 3;
-        const assignedTo = ASSIGNED_USERS[nextUserIndex];
+        let nextUserIndex = (getLastAssignedIndex(leads) + 1) % assignedUsersList.length;
+        const assignedTo = assignedUsersList[nextUserIndex] || assignedUsersList[0];
 
         const { data, error } = await supabase
           .from("leads")
@@ -606,7 +628,8 @@ export function LeadsManagement() {
             else finalPlan = String(existingPlan).trim();
           }
 
-          currentIndex = (currentIndex + 1) % 3;
+          currentIndex = (currentIndex + 1) % assignedUsersList.length;
+          const assignedUser = assignedUsersList[currentIndex] || assignedUsersList[0];
           validLeads.push({
             client_id: clientId,
             admission_date: parseDate(admissionDateRaw),
@@ -618,7 +641,7 @@ export function LeadsManagement() {
             lead_existing_plan: finalPlan,
             lead_status: finalStatus,
             remark: remark ? String(remark).trim() : null,
-            assigned_to: ASSIGNED_USERS[currentIndex]
+            assigned_to: assignedUser
           });
         }
 
@@ -679,6 +702,7 @@ export function LeadsManagement() {
 
     const matchesStatus = statusFilter === "all" || lead.lead_status === statusFilter;
     const matchesType = typeFilter === "all" || lead.lead_type === typeFilter;
+    const matchesAssignee = assigneeFilter === "all" || lead.assigned_to === assigneeFilter;
     
     let matchesAddedDate = true;
     if (addedDateFilter) {
@@ -690,7 +714,7 @@ export function LeadsManagement() {
       }
     }
 
-    return matchesSearch && matchesStatus && matchesType && matchesAddedDate;
+    return matchesSearch && matchesStatus && matchesType && matchesAssignee && matchesAddedDate;
   });
 
   const todayStr = new Date().toISOString().split("T")[0];
@@ -738,7 +762,7 @@ export function LeadsManagement() {
       {/* Filters Card */}
       <Card className="border-none shadow-sm bg-white">
         <CardContent className="pt-6">
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-4">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
               <Input
@@ -769,6 +793,18 @@ export function LeadsManagement() {
                 <SelectItem value="all">All Statuses</SelectItem>
                 {LEAD_STATUSES.map(s => (
                   <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+              <SelectTrigger className="bg-white h-10">
+                <SelectValue placeholder="All Assignees" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Assignees</SelectItem>
+                {assignedUsersList.map(u => (
+                  <SelectItem key={u} value={u}>{u}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -949,7 +985,7 @@ export function LeadsManagement() {
                           <SelectValue placeholder="Select user" />
                         </SelectTrigger>
                         <SelectContent>
-                          {ASSIGNED_USERS.map(u => (
+                          {assignedUsersList.map(u => (
                             <SelectItem key={u} value={u} className="text-xs font-medium">
                               {u}
                             </SelectItem>

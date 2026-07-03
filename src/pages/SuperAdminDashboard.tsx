@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { motion } from "framer-motion";
-import { Plus, Power, Users, LogOut, Key } from "lucide-react";
+import { Plus, Power, Users, LogOut, Key, Edit, Trash2, ShieldCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 
 // Define the shape of a Client (Tenant)
@@ -14,6 +14,7 @@ interface Client {
   id: string;
   company_name: string;
   username: string;
+  password?: string;
   is_active: boolean;
   created_at: string;
 }
@@ -34,6 +35,13 @@ export default function SuperAdminDashboard() {
   const [newCompany, setNewCompany] = useState("");
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
+
+  // Edit Dialog State
+  const [isEditOpen, setIsEditOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<Client | null>(null);
+  const [editCompany, setEditCompany] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editPassword, setEditPassword] = useState("");
 
   useEffect(() => {
     const isAuth = sessionStorage.getItem("super_admin_auth") === "true";
@@ -65,10 +73,9 @@ export default function SuperAdminDashboard() {
   const fetchClients = async () => {
     setLoading(true);
     try {
-      // NOTE: RLS must allow this query, or if RLS is off, it will succeed.
       const { data, error } = await supabase
         .from("clients")
-        .select("id, company_name, username, is_active, created_at")
+        .select("id, company_name, username, password, is_active, created_at")
         .order("created_at", { ascending: false });
 
       if (error) throw error;
@@ -91,7 +98,7 @@ export default function SuperAdminDashboard() {
       const { error } = await supabase.from("clients").insert([{
         company_name: newCompany,
         username: newUsername,
-        password: newPassword, // In a real app, hash this password or use Supabase Auth
+        password: newPassword,
         is_active: true
       }]);
 
@@ -109,6 +116,41 @@ export default function SuperAdminDashboard() {
     }
   };
 
+  const handleOpenEdit = (client: Client) => {
+    setEditingClient(client);
+    setEditCompany(client.company_name);
+    setEditUsername(client.username);
+    setEditPassword(client.password || "");
+    setIsEditOpen(true);
+  };
+
+  const handleUpdateClient = async () => {
+    if (!editingClient || !editCompany || !editUsername || !editPassword) {
+      toast({ title: "Validation Error", description: "All fields are required.", variant: "destructive" });
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from("clients")
+        .update({
+          company_name: editCompany,
+          username: editUsername,
+          password: editPassword
+        })
+        .eq("id", editingClient.id);
+
+      if (error) throw error;
+
+      toast({ title: "Client Updated", description: `Updated credentials and ID for ${editCompany}` });
+      setIsEditOpen(false);
+      fetchClients();
+    } catch (err: any) {
+      console.error("Error updating client:", err);
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
+
   const handleToggleStatus = async (client: Client) => {
     try {
       const { error } = await supabase
@@ -122,6 +164,24 @@ export default function SuperAdminDashboard() {
       fetchClients();
     } catch (err: any) {
       console.error("Error updating status:", err);
+      toast({ title: "Error", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const handleDeleteClient = async (clientId: string, companyName: string) => {
+    if (!confirm(`Are you sure you want to permanently delete CRM instance "${companyName}" and all its data?`)) return;
+
+    try {
+      const { error } = await supabase
+        .from("clients")
+        .delete()
+        .eq("id", clientId);
+
+      if (error) throw error;
+      toast({ title: "Client Deleted", description: `Removed ${companyName}.` });
+      fetchClients();
+    } catch (err: any) {
+      console.error("Error deleting client:", err);
       toast({ title: "Error", description: err.message, variant: "destructive" });
     }
   };
@@ -159,7 +219,7 @@ export default function SuperAdminDashboard() {
       {/* Navbar */}
       <div className="bg-gray-900 text-white p-4 flex justify-between items-center shadow-md">
         <div className="flex items-center gap-3">
-          <Key className="text-red-500" />
+          <ShieldCheck className="text-red-500 w-6 h-6" />
           <h1 className="text-xl font-bold">SaaS Super Admin Dashboard</h1>
         </div>
         <Button variant="ghost" onClick={handleLogout} className="text-gray-300 hover:text-white hover:bg-gray-800">
@@ -167,59 +227,101 @@ export default function SuperAdminDashboard() {
         </Button>
       </div>
 
-      <main className="flex-1 p-6 md:p-8 max-w-7xl mx-auto w-full">
-        <div className="flex justify-between items-center mb-6">
+      <main className="flex-1 p-6 md:p-8 max-w-7xl mx-auto w-full space-y-6">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
           <div>
-            <h2 className="text-2xl font-bold text-gray-900">Manage Clients</h2>
-            <p className="text-gray-500">Provision new CRM instances and manage subscriptions.</p>
+            <h2 className="text-2xl font-bold text-gray-900">Manage Clients & Credentials</h2>
+            <p className="text-gray-500">Provision new CRM instances, view admin passwords, and change login IDs.</p>
           </div>
-          <Button onClick={() => setIsAddOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-md">
+          <Button onClick={() => setIsAddOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-md font-medium px-5 h-11">
             <Plus className="w-4 h-4 mr-2" /> Provision New Client
           </Button>
         </div>
 
-        <Card className="shadow-sm border-gray-200">
+        <Card className="shadow-sm border-gray-200 bg-white overflow-hidden">
           <div className="p-0 overflow-x-auto">
             <Table>
               <TableHeader className="bg-gray-50">
                 <TableRow>
-                  <TableHead>Client ID</TableHead>
-                  <TableHead>Company Name</TableHead>
-                  <TableHead>Admin Username</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Created At</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Client UUID</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Company Name</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Admin Login ID</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Admin Password</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Status</TableHead>
+                  <TableHead className="font-semibold text-gray-700">Created At</TableHead>
+                  <TableHead className="text-right font-semibold text-gray-700">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {clients.length === 0 && !loading && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                    <TableCell colSpan={7} className="text-center py-12 text-gray-500">
                       No clients provisioned yet.
                     </TableCell>
                   </TableRow>
                 )}
                 {clients.map((client) => (
-                  <TableRow key={client.id}>
-                    <TableCell className="font-mono text-xs text-gray-500">{client.id.substring(0, 8)}...</TableCell>
-                    <TableCell className="font-semibold text-gray-900">{client.company_name}</TableCell>
-                    <TableCell className="text-indigo-600 font-medium">{client.username}</TableCell>
+                  <TableRow key={client.id} className="hover:bg-gray-50/70 transition-colors">
+                    <TableCell className="font-mono text-xs text-gray-400">{client.id.substring(0, 8)}...</TableCell>
+                    <TableCell className="font-bold text-gray-900">{client.company_name}</TableCell>
                     <TableCell>
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold ${client.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                      <span className="text-indigo-600 font-semibold font-mono bg-indigo-50 px-2.5 py-1 rounded border border-indigo-100">
+                        {client.username}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className="font-mono text-sm text-gray-800 bg-gray-100 px-2.5 py-1 rounded border border-gray-200">
+                        {client.password || "••••••••"}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                        client.is_active ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
+                      }`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${client.is_active ? 'bg-emerald-500' : 'bg-red-500'}`}></span>
                         {client.is_active ? 'Active' : 'Suspended'}
                       </span>
                     </TableCell>
-                    <TableCell className="text-gray-500 text-sm">{new Date(client.created_at).toLocaleDateString()}</TableCell>
+                    <TableCell className="text-gray-500 text-sm">
+                      {new Date(client.created_at).toLocaleDateString("en-IN", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric"
+                      })}
+                    </TableCell>
                     <TableCell className="text-right">
-                      <Button 
-                        variant={client.is_active ? "destructive" : "default"} 
-                        size="sm" 
-                        onClick={() => handleToggleStatus(client)}
-                        className={!client.is_active ? 'bg-green-600 hover:bg-green-700' : ''}
-                      >
-                        <Power className="w-4 h-4 mr-2" />
-                        {client.is_active ? 'Suspend' : 'Activate'}
-                      </Button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button 
+                          variant="ghost" 
+                          size="sm" 
+                          onClick={() => handleToggleStatus(client)}
+                          className={`h-8 px-2.5 text-xs font-medium ${
+                            !client.is_active ? 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50' : 'text-amber-600 hover:text-amber-700 hover:bg-amber-50'
+                          }`}
+                          title={client.is_active ? 'Suspend Client' : 'Activate Client'}
+                        >
+                          <Power className="w-3.5 h-3.5 mr-1" />
+                          {client.is_active ? 'Suspend' : 'Activate'}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleOpenEdit(client)}
+                          className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                          title="Edit ID & Password"
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => handleDeleteClient(client.id, client.company_name)}
+                          className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          title="Delete Client Instance"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -231,31 +333,63 @@ export default function SuperAdminDashboard() {
 
       {/* Add Client Dialog */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Provision New CRM Instance</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <Plus className="w-5 h-5 text-indigo-600" /> Provision New CRM Instance
+            </DialogTitle>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Company / Client Name</label>
-              <Input value={newCompany} onChange={(e) => setNewCompany(e.target.value)} placeholder="e.g. Acme Corp" />
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Company / Client Name</label>
+              <Input value={newCompany} onChange={(e) => setNewCompany(e.target.value)} placeholder="e.g. Acme Corp" className="h-10" />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Admin Username</label>
-              <Input value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. acme_admin" />
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Admin Login ID / Username</label>
+              <Input value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. acme_admin" className="h-10" />
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Admin Password</label>
-              <Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Enter a secure password" />
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Admin Password</label>
+              <Input type="text" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Enter a secure password" className="h-10 font-mono" />
             </div>
-            <div className="pt-2 text-xs text-gray-500 bg-blue-50 p-3 rounded border border-blue-100">
-              <p>Creating a client will generate a unique <strong>client_id</strong>.</p>
-              <p>They can log in at the main URL using the credentials above to access their isolated CRM.</p>
+            <div className="pt-2 text-xs text-gray-600 bg-indigo-50/70 p-3.5 rounded-lg border border-indigo-100">
+              <p className="font-semibold text-indigo-900">How Authentication Works:</p>
+              <p className="mt-0.5">They can log in at the main URL using the Admin Login ID and Password above to access their isolated CRM.</p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsAddOpen(false)}>Cancel</Button>
-            <Button className="bg-indigo-600 hover:bg-indigo-700" onClick={handleCreateClient}>Provision Client</Button>
+            <Button className="bg-indigo-600 hover:bg-indigo-700 font-medium" onClick={handleCreateClient}>Provision Client</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Client Dialog */}
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit className="w-5 h-5 text-blue-600" /> Edit Admin Credentials & ID
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Company / Client Name</label>
+              <Input value={editCompany} onChange={(e) => setEditCompany(e.target.value)} placeholder="e.g. Acme Corp" className="h-10" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Admin Login ID / Username</label>
+              <Input value={editUsername} onChange={(e) => setEditUsername(e.target.value)} placeholder="e.g. acme_admin" className="h-10" />
+              <p className="text-xs text-gray-500">Changing this ID will update what the admin enters when logging in.</p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-semibold text-gray-700">Admin Password</label>
+              <Input type="text" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Enter a secure password" className="h-10 font-mono" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditOpen(false)}>Cancel</Button>
+            <Button className="bg-blue-600 hover:bg-blue-700 text-white font-medium" onClick={handleUpdateClient}>Save Changes</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

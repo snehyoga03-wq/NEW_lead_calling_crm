@@ -82,12 +82,12 @@ export function Sidebar({
 
                 {/* Menu Items */}
                 <div className="flex-1 py-4 overflow-y-auto space-y-1 px-2">
-                    {(sessionStorage.getItem("crm_user_role") === "staff" 
+                    {(sessionStorage.getItem("crm_user_role") === "staff"
                         ? menuItems.filter(item => {
                             if (['dashboard', 'followup'].includes(item.id)) return true;
                             if (item.id === 'session-links' && sessionStorage.getItem("crm_username") === "Shreya K") return true;
                             return false;
-                        }) 
+                        })
                         : menuItems
                     ).map((item) => (
                         <button

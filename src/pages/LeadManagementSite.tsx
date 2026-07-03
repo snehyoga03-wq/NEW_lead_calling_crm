@@ -11,7 +11,8 @@ import {
   Workflow, 
   LogOut, 
   Menu, 
-  X 
+  X,
+  Users
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -19,13 +20,15 @@ import { cn } from "@/lib/utils";
 import { LeadsManagement } from "./crm/LeadsManagement";
 import { WhatsAppChat } from "./crm/WhatsAppChat";
 import WhatsAppFlowManager from "./crm/flow-builder/WhatsAppFlowManager";
+import { TeamManagement } from "./crm/TeamManagement";
 
-type Section = 'followup' | 'chats' | 'whatsapp-flow';
+type Section = 'followup' | 'chats' | 'whatsapp-flow' | 'team';
 
-const menuItems = [
-  { id: 'followup', label: 'Leads Management', icon: ClipboardList },
-  { id: 'chats', label: 'WhatsApp Chats', icon: MessageCircle },
-  { id: 'whatsapp-flow', label: 'WhatsApp Flow', icon: Workflow },
+const allMenuItems = [
+  { id: 'followup', label: 'Leads Management', icon: ClipboardList, allowed: ['admin', 'manager', 'agent', 'caller'] },
+  { id: 'chats', label: 'WhatsApp Chats', icon: MessageCircle, allowed: ['admin', 'manager', 'agent', 'caller'] },
+  { id: 'whatsapp-flow', label: 'WhatsApp Flow', icon: Workflow, allowed: ['admin', 'manager'] },
+  { id: 'team', label: 'Team Management', icon: Users, allowed: ['admin', 'manager'] },
 ];
 
 export default function LeadManagementSite() {
@@ -36,6 +39,8 @@ export default function LeadManagementSite() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [userRole, setUserRole] = useState(sessionStorage.getItem("crm_role") || "admin");
+  const [userName, setUserName] = useState(sessionStorage.getItem("crm_user_name") || "");
 
   // Layout State
   const [currentSection, setCurrentSection] = useState<Section>('followup');
@@ -45,6 +50,8 @@ export default function LeadManagementSite() {
     const isAuth = sessionStorage.getItem("leads_portal_auth") === "true";
     if (isAuth) {
       setIsAuthenticated(true);
+      setUserRole(sessionStorage.getItem("crm_role") || "admin");
+      setUserName(sessionStorage.getItem("crm_user_name") || "");
     }
   }, []);
 
@@ -75,11 +82,45 @@ export default function LeadManagementSite() {
         sessionStorage.setItem("crm_client_id", data.id);
         sessionStorage.setItem("crm_company_name", data.company_name);
         sessionStorage.setItem("crm_username", username);
+        sessionStorage.setItem("crm_role", "admin");
+        sessionStorage.setItem("crm_user_name", data.company_name);
         
+        setUserRole("admin");
+        setUserName(data.company_name);
         setIsAuthenticated(true);
         toast({ title: "Login Successful", description: `Welcome, ${data.company_name}` });
       } else {
-        toast({ title: "Invalid Credentials", description: "Please try again", variant: "destructive" });
+        // Check crm_users (team members / callers created by admin)
+        const { data: userData, error: userError } = await supabase
+          .from("crm_users" as any)
+          .select("id, client_id, name, username, role, is_active, clients(company_name)")
+          .eq("username", username)
+          .eq("password", password)
+          .maybeSingle();
+
+        if (userError) throw userError;
+
+        if (userData) {
+          if (!userData.is_active) {
+            toast({ title: "Account Suspended", description: "Your access has been suspended by your team admin.", variant: "destructive" });
+            return;
+          }
+
+          const compName = (userData.clients as any)?.company_name || "CRM Panel";
+          sessionStorage.setItem("leads_portal_auth", "true");
+          sessionStorage.setItem("crm_client_id", userData.client_id);
+          sessionStorage.setItem("crm_company_name", compName);
+          sessionStorage.setItem("crm_username", username);
+          sessionStorage.setItem("crm_role", userData.role || "agent");
+          sessionStorage.setItem("crm_user_name", userData.name);
+
+          setUserRole(userData.role || "agent");
+          setUserName(userData.name);
+          setIsAuthenticated(true);
+          toast({ title: "Login Successful", description: `Welcome back, ${userData.name} (${compName})` });
+        } else {
+          toast({ title: "Invalid Credentials", description: "Please try again", variant: "destructive" });
+        }
       }
     } catch (err: any) {
       console.error("Login error:", err);
@@ -92,6 +133,8 @@ export default function LeadManagementSite() {
     sessionStorage.removeItem("crm_client_id");
     sessionStorage.removeItem("crm_company_name");
     sessionStorage.removeItem("crm_username");
+    sessionStorage.removeItem("crm_role");
+    sessionStorage.removeItem("crm_user_name");
     setIsAuthenticated(false);
     toast({ title: "Logged Out", description: "See you soon!" });
   };
@@ -155,7 +198,14 @@ export default function LeadManagementSite() {
             <div className="w-8 h-8 bg-[#2e5a44] rounded-lg flex items-center justify-center shrink-0">
               <ClipboardList size={18} className="text-white" />
             </div>
-            <span className="text-lg font-bold whitespace-nowrap">Leads Portal</span>
+            <div className="flex flex-col">
+              <span className="text-lg font-bold whitespace-nowrap leading-tight">Leads Portal</span>
+              {userName && (
+                <span className="text-[11px] text-emerald-400 font-medium truncate max-w-[150px]">
+                  {userName} ({userRole})
+                </span>
+              )}
+            </div>
           </motion.div>
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -166,7 +216,7 @@ export default function LeadManagementSite() {
         </div>
 
         <div className="flex-1 py-4 overflow-y-auto space-y-1 px-2">
-          {menuItems.map((item) => (
+          {allMenuItems.filter(item => item.allowed.includes(userRole)).map((item) => (
             <button
               key={item.id}
               onClick={() => setCurrentSection(item.id as Section)}
@@ -262,6 +312,17 @@ export default function LeadManagementSite() {
                 exit={{ opacity: 0, y: -10 }}
               >
                 <WhatsAppFlowManager />
+              </motion.div>
+            )}
+
+            {currentSection === 'team' && (
+              <motion.div
+                key="team-management"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+              >
+                <TeamManagement />
               </motion.div>
             )}
           </AnimatePresence>

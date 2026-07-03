@@ -16,7 +16,7 @@ export default function WeeklyReportDashboard() {
   const [isExpanded, setIsExpanded] = useState(false);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [history, setHistory] = useState<any[]>([]);
-  
+
   // Filters
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
@@ -44,7 +44,7 @@ export default function WeeklyReportDashboard() {
       if (selectedStatus !== 'all') {
         leadsQuery = leadsQuery.eq('lead_status', selectedStatus);
       }
-      
+
       const { data: leadsData, error: leadsError } = await leadsQuery;
       if (leadsError) throw leadsError;
 
@@ -55,11 +55,11 @@ export default function WeeklyReportDashboard() {
         .select('*, leads!inner(assigned_to)')
         .gte('created_at', `${startDate}T00:00:00.000Z`)
         .lte('created_at', `${endDate}T23:59:59.999Z`);
-      
+
       if (selectedMember !== 'all') {
         historyQuery = historyQuery.eq('leads.assigned_to', selectedMember);
       }
-      
+
       const { data: historyData, error: historyError } = await historyQuery;
       if (historyError) throw historyError;
 
@@ -78,23 +78,23 @@ export default function WeeklyReportDashboard() {
 
   // Derived Metrics
   const totalAssigned = leads.length;
-  
+
   // A "Call" or interaction is any history record that is not "Created" or "Imported"
   const totalCallsDone = history.filter(h => h.action_type !== 'Created' && h.action_type !== 'Imported').length;
-  
+
   // "Follow-ups Completed" inferred as any status change or remark update during the period
-  const followUpsCompleted = history.filter(h => 
+  const followUpsCompleted = history.filter(h =>
     h.action_type === 'Status Changed' || h.action_type === 'Updated'
   ).length;
 
   const pendingFollowUps = leads.filter(l => l.lead_status === 'Follow Up').length;
   const convertedLeads = leads.filter(l => l.lead_status === 'Deal Done').length;
   const deadLeads = leads.filter(l => l.lead_status === 'Dead').length;
-  
+
   const todayStr = new Date().toISOString().split('T')[0];
-  const todaysPendingTasks = leads.filter(l => 
-    l.follow_up_date === todayStr && 
-    l.lead_status !== 'Deal Done' && 
+  const todaysPendingTasks = leads.filter(l =>
+    l.follow_up_date === todayStr &&
+    l.lead_status !== 'Deal Done' &&
     l.lead_status !== 'Dead'
   ).length;
 
@@ -103,7 +103,7 @@ export default function WeeklyReportDashboard() {
   const chartData = displayedUsers.map(user => {
     const userLeads = leads.filter(l => l.assigned_to === user);
     const userHistory = history.filter(h => h.leads?.assigned_to === user);
-    
+
     return {
       name: user.split(' ')[0],
       Calls: userHistory.filter(h => h.action_type !== 'Created' && h.action_type !== 'Imported').length,
@@ -129,87 +129,87 @@ export default function WeeklyReportDashboard() {
       {isExpanded && (
         <div className="space-y-6 animate-in fade-in slide-in-from-top-4 duration-300">
 
-      {/* Filters */}
-      <Card className="border-none shadow-sm bg-white">
-        <CardContent className="pt-6">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
-            <div>
-              <label className="text-xs font-semibold text-gray-500 mb-1 block">Start Date</label>
-              <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-gray-500 mb-1 block">End Date</label>
-              <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
-            </div>
-            {userRole !== "staff" && (
-              <div>
-                <label className="text-xs font-semibold text-gray-500 mb-1 block">Team Member</label>
-                <Select value={selectedMember} onValueChange={setSelectedMember}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All Members" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Members</SelectItem>
-                    {ASSIGNED_USERS.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+          {/* Filters */}
+          <Card className="border-none shadow-sm bg-white">
+            <CardContent className="pt-6">
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Start Date</label>
+                  <Input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">End Date</label>
+                  <Input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} />
+                </div>
+                {userRole !== "staff" && (
+                  <div>
+                    <label className="text-xs font-semibold text-gray-500 mb-1 block">Team Member</label>
+                    <Select value={selectedMember} onValueChange={setSelectedMember}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="All Members" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Members</SelectItem>
+                        {ASSIGNED_USERS.map(u => <SelectItem key={u} value={u}>{u}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Lead Status</label>
+                  <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All Statuses" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Statuses</SelectItem>
+                      {LEAD_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Button onClick={fetchData} disabled={loading} className="w-full bg-[#2e5a44] hover:bg-[#203f2f]">
+                    <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} /> Update
+                  </Button>
+                </div>
               </div>
-            )}
-            <div>
-              <label className="text-xs font-semibold text-gray-500 mb-1 block">Lead Status</label>
-              <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  {LEAD_STATUSES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Button onClick={fetchData} disabled={loading} className="w-full bg-[#2e5a44] hover:bg-[#203f2f]">
-                <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} /> Update
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+            </CardContent>
+          </Card>
 
-      {/* Metrics Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <MetricCard title="Total Assigned" value={totalAssigned} icon={<Users size={20} />} color="blue" />
-        <MetricCard title="Total Calls Done" value={totalCallsDone} icon={<PhoneCall size={20} />} color="indigo" />
-        <MetricCard title="Follow-ups Completed" value={followUpsCompleted} icon={<CheckCircle size={20} />} color="emerald" />
-        <MetricCard title="Pending Follow-ups" value={pendingFollowUps} icon={<Clock size={20} />} color="amber" />
-        <MetricCard title="Converted / Joined" value={convertedLeads} icon={<TrendingUp size={20} />} color="green" />
-        <MetricCard title="Not Interested" value={deadLeads} icon={<XCircle size={20} />} color="red" />
-        <MetricCard title="Today's Pending Tasks" value={todaysPendingTasks} icon={<ListTodo size={20} />} color="orange" />
-      </div>
-
-      {/* Performance Analytics Chart */}
-      <Card className="border-none shadow-sm bg-white">
-        <CardHeader>
-          <CardTitle className="text-lg font-bold text-gray-800">Weekly Performance Analytics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                <YAxis axisLine={false} tickLine={false} />
-                <RechartsTooltip cursor={{fill: '#f9fafb'}} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                <Legend iconType="circle" />
-                <Bar dataKey="Calls" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={30} />
-                <Bar dataKey="Converted" fill="#10b981" radius={[4, 4, 0, 0]} barSize={30} />
-                <Bar dataKey="Assigned" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={30} />
-              </BarChart>
-            </ResponsiveContainer>
+          {/* Metrics Grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <MetricCard title="Total Assigned" value={totalAssigned} icon={<Users size={20} />} color="blue" />
+            <MetricCard title="Total Calls Done" value={totalCallsDone} icon={<PhoneCall size={20} />} color="indigo" />
+            <MetricCard title="Follow-ups Completed" value={followUpsCompleted} icon={<CheckCircle size={20} />} color="emerald" />
+            <MetricCard title="Pending Follow-ups" value={pendingFollowUps} icon={<Clock size={20} />} color="amber" />
+            <MetricCard title="Converted / Joined" value={convertedLeads} icon={<TrendingUp size={20} />} color="green" />
+            <MetricCard title="Not Interested" value={deadLeads} icon={<XCircle size={20} />} color="red" />
+            <MetricCard title="Today's Pending Tasks" value={todaysPendingTasks} icon={<ListTodo size={20} />} color="orange" />
           </div>
-        </CardContent>
-      </Card>
-      </div>)}
+
+          {/* Performance Analytics Chart */}
+          <Card className="border-none shadow-sm bg-white">
+            <CardHeader>
+              <CardTitle className="text-lg font-bold text-gray-800">Weekly Performance Analytics</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="h-[300px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eee" />
+                    <XAxis dataKey="name" axisLine={false} tickLine={false} />
+                    <YAxis axisLine={false} tickLine={false} />
+                    <RechartsTooltip cursor={{ fill: '#f9fafb' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                    <Legend iconType="circle" />
+                    <Bar dataKey="Calls" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={30} />
+                    <Bar dataKey="Converted" fill="#10b981" radius={[4, 4, 0, 0]} barSize={30} />
+                    <Bar dataKey="Assigned" fill="#3b82f6" radius={[4, 4, 0, 0]} barSize={30} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+        </div>)}
     </div>
   );
 }
